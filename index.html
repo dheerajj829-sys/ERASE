@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI BG Remover | Cyberpunk</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Cyberpunk Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe CDNs -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background-color: #050505;
+            background-image:
+                linear-gradient(rgba(0, 255, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        h1, .orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .neon-border {
+            border: 1px dashed #0ff;
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.1), inset 0 0 10px rgba(0, 255, 255, 0.05);
+        }
+        .neon-btn {
+            background: transparent;
+            color: #0ff;
+            border: 1px solid #0ff;
+            text-shadow: 0 0 5px #0ff;
+            box-shadow: 0 0 5px rgba(0, 255, 255, 0.3), inset 0 0 5px rgba(0, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+        .neon-btn:hover:not(:disabled) {
+            background: rgba(0, 255, 255, 0.1);
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.6), inset 0 0 10px rgba(0, 255, 255, 0.4);
+        }
+        .neon-btn:disabled {
+            border-color: #444;
+            color: #666;
+            text-shadow: none;
+            box-shadow: none;
+            cursor: not-allowed;
+            background: rgba(20, 20, 20, 0.5);
+        }
+        .cyber-panel {
+            background: rgba(10, 10, 15, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid #222;
+            border-top: 2px solid #0ff;
+        }
+        /* Transparency grid background for the canvas container */
+        .transparency-grid {
+            background-image: 
+                linear-gradient(45deg, #222 25%, transparent 25%), 
+                linear-gradient(-45deg, #222 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #222 75%), 
+                linear-gradient(-45deg, transparent 75%, #222 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            background-color: #111;
+        }
+    </style>
+</head>
+<body class="text-gray-300 min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="cyber-panel w-full max-w-lg p-6 rounded-lg shadow-2xl relative overflow-hidden">
+        
+        <!-- Glowing ambient orb -->
+        <div class="absolute -top-10 -right-10 w-32 h-32 bg-cyan-500 opacity-20 blur-3xl rounded-full pointer-events-none"></div>
+
+        <header class="text-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-cyan-400 tracking-wider mb-1" style="text-shadow: 0 0 10px rgba(0,255,255,0.5);">
+                Google AI BG Remover
+            </h1>
+            <p class="text-[11px] tracking-widest text-cyan-600 uppercase orbitron">(Offline Module)</p>
+        </header>
+
+        <div class="space-y-5 relative z-10">
+            
+            <!-- Upload Area -->
+            <div class="relative group">
+                <input type="file" id="fileInput" accept="image/*" class="hidden" />
+                <label for="fileInput" class="neon-border block w-full text-center py-8 px-4 rounded cursor-pointer hover:bg-cyan-900/20 transition duration-300 flex flex-col items-center justify-center">
+                    <svg class="w-8 h-8 text-cyan-400 mb-3 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                    <span class="text-cyan-400 orbitron text-sm tracking-wide">INITIALIZE TARGET IMAGE</span>
+                    <span class="text-xs text-gray-500 mt-2 font-sans">Supports JPG, PNG, WEBP</span>
+                </label>
+            </div>
+
+            <!-- Hidden elements for processing -->
+            <img id="hiddenImg" class="hidden" alt="Source Image" crossorigin="anonymous" />
+
+            <!-- Output Canvas Wrapper -->
+            <div id="canvasContainer" class="hidden w-full relative rounded border border-cyan-900 overflow-hidden shadow-[0_0_15px_rgba(0,255,255,0.1)]">
+                <div class="transparency-grid absolute inset-0 z-0"></div>
+                <canvas id="outputCanvas" class="w-full h-auto relative z-10 block"></canvas>
+            </div>
+
+            <!-- Status Display -->
+            <div class="bg-black/60 p-3 rounded border border-gray-800 flex items-center justify-between">
+                <span class="text-[10px] text-gray-500 uppercase tracking-widest orbitron">System Status:</span>
+                <span id="statusText" class="text-sm text-cyan-400 font-bold animate-pulse">Awaiting input...</span>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-col gap-3 pt-2">
+                <button id="removeBtn" disabled class="neon-btn orbitron w-full py-3 px-4 rounded font-bold uppercase tracking-wider text-sm flex justify-center items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                    Remove Background
+                </button>
+
+                <button id="downloadBtn" class="hidden neon-btn orbitron w-full py-3 px-4 rounded font-bold uppercase tracking-wider text-sm bg-cyan-900/20 flex justify-center items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    Download HD Construct
+                </button>
+            </div>
+        </div>
+        
+        <footer class="mt-8 text-center text-[9px] text-gray-600 tracking-widest border-t border-gray-800 pt-4 orbitron">
+            SECURE // 100% BROWSER-BASED // NO CLOUD UPLOADS
+        </footer>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const hiddenImg = document.getElementById('hiddenImg');
+        const outputCanvas = document.getElementById('outputCanvas');
+        const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
+        const statusText = document.getElementById('statusText');
+        const removeBtn = document.getElementById('removeBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const canvasContainer = document.getElementById('canvasContainer');
+
+        let isModelLoaded = false;
+
+        // 1. Initialize MediaPipe Selfie Segmentation
+        const selfieSegmentation = new SelfieSegmentation({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`;
+            }
+        });
+
+        // FIXED BUG: modelSelection changed from 1 to 0. 
+        // Model 0 is the "General" model, which is highly accurate and prevents fine details 
+        // like eyewear products, glasses frames, and hair edges from being accidentally removed.
+        selfieSegmentation.setOptions({
+            modelSelection: 0 
+        });
+
+        // 2. Setup the onResults callback (The Magic Canvas Processing)
+        selfieSegmentation.onResults((results) => {
+            // Set canvas to match original high-res image dimensions
+            outputCanvas.width = hiddenImg.naturalWidth;
+            outputCanvas.height = hiddenImg.naturalHeight;
+
+            ctx.save();
+            ctx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+
+            // Draw the original image first
+            ctx.drawImage(hiddenImg, 0, 0, outputCanvas.width, outputCanvas.height);
+
+            // Apply destination-in composite operation:
+            // This keeps the existing canvas pixels (original image) ONLY where the new drawing (mask) is opaque.
+            ctx.globalCompositeOperation = 'destination-in';
+            
+            // Draw the mask returned by the neural network
+            ctx.drawImage(results.segmentationMask, 0, 0, outputCanvas.width, outputCanvas.height);
+
+            ctx.restore();
+
+            // Update UI
+            statusText.innerText = "Processing Complete.";
+            statusText.classList.remove('animate-pulse');
+            
+            canvasContainer.classList.remove('hidden');
+            downloadBtn.classList.remove('hidden');
+            
+            removeBtn.innerText = "Re-Process Target";
+            removeBtn.disabled = false;
+        });
+
+        // Pre-warm the neural net
+        selfieSegmentation.initialize().then(() => {
+            isModelLoaded = true;
+            if(!hiddenImg.src || hiddenImg.src === window.location.href) {
+                statusText.innerText = "Neural Net Online. Ready.";
+                statusText.classList.remove('animate-pulse');
+            }
+        }).catch(err => {
+            statusText.innerText = "Error booting neural net.";
+            statusText.classList.add('text-red-500');
+            console.error(err);
+        });
+
+        // 3. Handle File Upload
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Hide previous results
+            canvasContainer.classList.add('hidden');
+            downloadBtn.classList.add('hidden');
+            
+            // Free previous object URL to prevent memory leaks
+            if (hiddenImg.src) {
+                URL.revokeObjectURL(hiddenImg.src);
+            }
+            
+            const url = URL.createObjectURL(file);
+            hiddenImg.src = url;
+
+            hiddenImg.onload = () => {
+                removeBtn.disabled = false;
+                if(isModelLoaded) {
+                    statusText.innerText = "Target locked. Ready to execute.";
+                    statusText.classList.remove('animate-pulse');
+                } else {
+                    statusText.innerText = "Warming up Neural Net...";
+                    statusText.classList.add('animate-pulse');
+                }
+            };
+        });
+
+        // 4. Trigger the Background Removal Process
+        removeBtn.addEventListener('click', async () => {
+            if (!hiddenImg.src || !hiddenImg.complete || hiddenImg.naturalWidth === 0) return;
+            
+            try {
+                removeBtn.disabled = true;
+                removeBtn.innerText = "Executing...";
+                statusText.innerText = "Processing...";
+                statusText.classList.add('animate-pulse');
+
+                // Pass the hidden image element to MediaPipe
+                await selfieSegmentation.send({ image: hiddenImg });
+            } catch (error) {
+                console.error("Segmentation Error:", error);
+                statusText.innerText = "Segmentation Failed.";
+                statusText.classList.add('text-red-500');
+                removeBtn.disabled = false;
+                removeBtn.innerText = "Retry Segmentation";
+            }
+        });
+
+        // 5. Download the transparent PNG
+        downloadBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.download = `cyber_bg_removed_${Date.now()}.png`;
+            // Save as high-quality PNG to preserve transparency
+            link.href = outputCanvas.toDataURL('image/png', 1.0);
+            link.click();
+        });
+    </script>
+</body>
+</html>
